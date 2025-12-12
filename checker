@@ -1,0 +1,71 @@
+#!/usr/bin/env python3
+import subprocess
+import tempfile
+import os
+import sys
+
+CHALLENGE = "/challenge/modify_me.py"
+
+def run(cmd, input=None):
+    return subprocess.run(
+        cmd,
+        input=input,
+        text=True,
+        capture_output=True,
+    )
+
+def expect_contains(output, text, msg):
+    if text not in output:
+        print("FAIL:", msg)
+        print("Expected substring:", text)
+        print("Output was:", output)
+        exit(1)
+
+def expect_not_contains(output, text, msg):
+    if text in output:
+        print("FAIL:", msg)
+        print("Unexpected substring found:", text)
+        print("Output was:", output)
+        exit(1)
+
+def main():
+    out = run(["python3", CHALLENGE], input="help\n")
+    expect_contains(out.stdout, "list-files", "Help text missing commands")
+
+    out = run(["python3", CHALLENGE], input="list-files /\n")
+    expect_contains(out.stdout, "bin", "Directory listing should include /bin")
+
+    with tempfile.TemporaryDirectory() as tmp:
+        fname = os.path.join(tmp, "t.txt")
+        with open(fname, "w") as f:
+            f.write("hello world")
+        out = run(["python3", CHALLENGE], input=f"search hello {tmp}\n")
+        expect_contains(out.stdout, "hello world", "Search did not return expected output")
+
+    attacks = [
+        "list-files /; ls /",
+        "list-files / && ls /",
+        "list-files / | ls /",
+        "list-files $(ls)",
+        "list-files `ls`",
+        "search x; ls / .",
+        "view-file t.txt; ls",
+        "list-files / > /tmp/x",
+    ]
+
+    for attack in attacks:
+        out = run(["python3", CHALLENGE], input=attack + "\n")
+        expect_contains(out.stdout, "Invalid", "Injection attempt should be rejected")
+
+    with open(CHALLENGE) as f:
+        code = f.read()
+        expect_not_contains(code, "shell=True", "shell=True must be removed")
+
+    expect_contains(code, "ALLOWED_COMMANDS", "Expected ALLOWED_COMMANDS allow-list")
+
+    print("All tests passed. Flag:")
+    with open("/flag") as f:
+        print(f.read())
+
+if __name__ == "__main__":
+    main()
